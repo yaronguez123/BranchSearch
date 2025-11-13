@@ -1,0 +1,274 @@
+﻿<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <title>פרטי יחידה</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css"
+          rel="stylesheet">
+
+    <style>
+        body {
+            background-color: #f5f5f5;
+        }
+
+        .card {
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+
+        .page-title {
+            font-size: 1.6rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+        }
+
+        .field-name {
+            font-weight: 600;
+            white-space: nowrap;
+            width: 1%;
+        }
+
+        .field-value {
+            word-break: break-word;
+        }
+
+        .bool-yes {
+            color: #198754; /* Bootstrap text-success */
+            font-weight: 600;
+        }
+
+        .bool-no {
+            color: #dc3545; /* Bootstrap text-danger */
+            font-weight: 600;
+        }
+
+        h6.section-title {
+            margin-top: 1.2rem;
+            margin-bottom: .4rem;
+        }
+    </style>
+</head>
+<body class="py-3">
+    <div class="container">
+
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="page-title">פרטי יחידה</div>
+            <a href="index.html" class="btn btn-outline-secondary btn-sm">← חזרה לחיפוש</a>
+        </div>
+
+        <div id="loading" class="text-muted mb-3">טוען נתונים...</div>
+        <div id="error" class="text-danger mb-3 d-none"></div>
+
+        <div class="card d-none" id="detailsCard">
+            <div class="card-body">
+                <h5 id="title" class="mb-3"></h5>
+
+                <!-- sections (each with its own table) will be injected here -->
+                <div id="detailsBody"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        function getHekerFromQuery() {
+            const params = new URLSearchParams(window.location.search);
+            return params.get('heker');
+        }
+
+        function getSectionName(fieldName) {
+            // Decide which section a field belongs to
+            if (fieldName === 'היכר' || fieldName === 'שם היחידה' ||
+                fieldName.includes('סניף') || fieldName.includes('סוג') ||
+                fieldName.includes('יחידה') || fieldName.includes('מרכז')) {
+                return 'פרטים כלליים';
+            }
+
+            if (fieldName.includes('כתובת') || fieldName.includes('יישוב') ||
+                fieldName.includes('ישוב') || fieldName.includes('מיקוד')) {
+                return 'כתובת';
+            }
+
+            if (fieldName.includes('טלפון') || fieldName.includes('פקס') ||
+                fieldName.includes('סלולרי') || fieldName.includes('נייד')) {
+                return 'טלפונים';
+            }
+
+            if (fieldName.includes('IP') || fieldName.includes('רשת') ||
+                fieldName.includes('Gateway') || fieldName.includes('Subnet') ||
+                fieldName.includes('מיפוי מדפסות') || fieldName.includes('מדפסת')) {
+                return 'הגדרות רשת';
+            }
+
+            return 'אחר';
+        }
+
+        function formatBoolean(value) {
+            // Detect booleans and convert to כן / לא with icon
+            if (typeof value === 'boolean') {
+                return value
+                    ? '<span class="bool-yes">✔ כן</span>'
+                    : '<span class="bool-no">✖ לא</span>';
+            }
+
+            if (value === 'True' || value === 'False') {
+                return value === 'True'
+                    ? '<span class="bool-yes">✔ כן</span>'
+                    : '<span class="bool-no">✖ לא</span>';
+            }
+
+            if (value === 1 || value === 0 || value === '1' || value === '0') {
+                return (value == 1)
+                    ? '<span class="bool-yes">✔ כן</span>'
+                    : '<span class="bool-no">✖ לא</span>';
+            }
+
+            return null; // not boolean
+        }
+
+        async function loadDetails() {
+            const heker = getHekerFromQuery();
+            if (!heker) {
+                document.getElementById('loading').textContent = 'לא הועבר היכר בכתובת';
+                return;
+            }
+
+            try {
+                const resp = await fetch('/api/branches/' + encodeURIComponent(heker));
+                if (!resp.ok) {
+                    throw new Error('יחידה לא נמצאה');
+                }
+                const data = await resp.json();
+
+                const loading = document.getElementById('loading');
+                const error = document.getElementById('error');
+                const card = document.getElementById('detailsCard');
+                const body = document.getElementById('detailsBody');
+                const title = document.getElementById('title');
+
+                loading.classList.add('d-none');
+                error.classList.add('d-none');
+                card.classList.remove('d-none');
+                body.innerHTML = '';
+
+                // Title from היכר + שם היחידה
+                const hekerVal = data['היכר'] ?? heker;
+                const nameVal = data['שם היחידה'] ?? '';
+                title.textContent = nameVal ? `${nameVal} (היכר ${hekerVal})` : `היכר ${hekerVal}`;
+
+                // ---- Group fields into sections ----
+                const sections = {};
+                Object.keys(data).forEach(key => {
+                    const sectionName = getSectionName(key);
+                    if (!sections[sectionName]) sections[sectionName] = [];
+                    sections[sectionName].push({ key, value: data[key] });
+                });
+
+                const sectionOrder = ['פרטים כלליים', 'כתובת', 'טלפונים', 'הגדרות רשת', 'אחר'];
+
+                sectionOrder.forEach(sectionName => {
+                    const rows = sections[sectionName];
+                    if (!rows || !rows.length) return;
+
+                    const sectionDiv = document.createElement('div');
+                    sectionDiv.classList.add('mb-3');
+
+                    sectionDiv.innerHTML = `
+                        <h6 class="section-title">${sectionName}</h6>
+                        <div class="table-responsive">
+                            <table class="table table-sm">
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    `;
+
+                    const tbody = sectionDiv.querySelector('tbody');
+
+                    rows.forEach(({ key, value }) => {
+                        const tr = document.createElement('tr');
+
+                        // Special formatting for "מיפוי מדפסות"
+                        if (key === 'מיפוי מדפסות') {
+                            const val = value ?? '';
+                            const lines = val
+                                ? val.toString().split(/\r?\n|;/).map(x => x.trim()).filter(x => x)
+                                : [];
+
+                            let tableHtml = `
+                                <table class="table table-bordered table-sm mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th>IP</th>
+                                            <th>Printer</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                            `;
+
+                            const ipRegex = /^(\d{1,3}\.){3}\d{1,3}$/;
+
+                            lines.forEach(line => {
+                                const tokens = line.split(/\s+/).filter(x => x);
+                                let ip = '';
+                                let printer = line;
+
+                                for (let i = tokens.length - 1; i >= 0; i--) {
+                                    if (ipRegex.test(tokens[i])) {
+                                        ip = tokens[i];
+                                        printer = tokens.slice(0, i).join(' ');
+                                        break;
+                                    }
+                                }
+
+                                tableHtml += `
+                                    <tr>
+                                        <td>${ip}</td>
+                                        <td>${printer}</td>
+                                    </tr>
+                                `;
+                            });
+
+                            tableHtml += `</tbody></table>`;
+
+                            tr.innerHTML = `
+                                <td class="field-name">${key}</td>
+                                <td class="field-value">${tableHtml}</td>
+                            `;
+                            tbody.appendChild(tr);
+                            return;
+                        }
+
+                        // Boolean → כן / לא + icon
+                        let htmlValue = value ?? '';
+                        const boolHtml = formatBoolean(value);
+
+                        if (boolHtml !== null) {
+                            htmlValue = boolHtml;
+                        } else if (key === 'טלפון') {
+                            htmlValue = `<a href="tel:${value}">${value}</a>`;
+                        } else {
+                            htmlValue = String(htmlValue);
+                        }
+
+                        tr.innerHTML = `
+                            <td class="field-name">${key}</td>
+                            <td class="field-value">${htmlValue}</td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+
+                    body.appendChild(sectionDiv);
+                });
+
+            } catch (e) {
+                document.getElementById('loading').classList.add('d-none');
+                const error = document.getElementById('error');
+                error.textContent = 'אירעה שגיאה: ' + e.message;
+                error.classList.remove('d-none');
+            }
+        }
+
+        loadDetails();
+    </script>
+</body>
+</html>
